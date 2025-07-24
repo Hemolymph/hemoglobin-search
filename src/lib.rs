@@ -798,7 +798,7 @@ mod test {
     #[test]
     fn no_fuzzy_confusion_avoiding_failure() {
         let _ = parse_query("c=").expect_err("Query should not be parseable");
-        let _ = parse_query("power<").expect("Query should not be parseable");
-        let _ = parse_query(r#"d="awawa"#).expect_err("Query should not be parseable");
+        let _ = parse_query("power<").expect_err("Query should not be parseable");
+        let _ = parse_query(r#"d="awawa"#).expect("Query should be parseable");
     }
 }
