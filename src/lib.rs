@@ -2,15 +2,18 @@
 #[warn(clippy::nursery)]
 pub mod fuzzy;
 pub mod query_parser;
+use query_parser::parse_query;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fmt::{Display, Write},
 };
+use wasm_bindgen::prelude::*;
 
 use fuzzy::weighted_compare;
 use hemoglobin::{
     cards::{
-        CardId, Keyword, KeywordData,
+        Card, CardId, Keyword, KeywordData,
         kins::KinComparison,
         properties::{Array, Number, Read, Text},
     },
@@ -38,7 +41,7 @@ pub enum Errors {
 }
 
 /// Represents a search query
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Query {
     pub name: String,
     pub restrictions: Vec<QueryRestriction>,
@@ -199,10 +202,11 @@ impl Display for QueryRestriction {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum TextComparison {
     Contains(String),
     EqualTo(String),
+    #[serde(with = "serde_regex")]
     HasMatch(Regex),
 }
 
@@ -218,7 +222,7 @@ impl TextComparison {
 }
 
 /// Represents a specific restriction that a `Query` will apply to cards.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum QueryRestriction {
     Fuzzy(String),
     Devours(Query, ComparisonKind),
@@ -468,7 +472,7 @@ where
 }
 
 /// Represents a specific ordering for sorting.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum Ordering {
     Ascending,
     Descending,
@@ -484,7 +488,7 @@ impl Display for Ordering {
 }
 
 /// Specific ways to sort cards.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum Sort {
     /// Do not sort
     None,
@@ -498,7 +502,7 @@ pub enum Sort {
 #[must_use]
 pub fn fuzzy(card: &impl Read, query: &str) -> bool {
     card.get_description()
-        .is_some_and(|x| clean_ascii(&x.to_string()).contains(&clean_ascii(query)))
+        .is_some_and(|x| clean_ascii(x).contains(&clean_ascii(query)))
         || card
             .get_name()
             .is_some_and(|x| clean_ascii(x).contains(&clean_ascii(query)))
@@ -521,6 +525,17 @@ pub type CachePart<T> = HashMap<String, Vec<T>>;
 struct Cache<T> {
     devouredby: CachePart<T>,
     devourers: CachePart<T>,
+}
+
+#[wasm_bindgen]
+pub fn search_wasm(query: &str, cards: JsValue) -> Vec<JsValue> {
+    let cards: Vec<Card> = serde_wasm_bindgen::from_value(cards).unwrap();
+    let query: Query = parse_query(query).unwrap();
+
+    search(&query, cards.iter())
+        .into_iter()
+        .map(|x| serde_wasm_bindgen::to_value(x).unwrap())
+        .collect()
 }
 
 /// Function that takes `cards` and outputs a vector pointing to all the cards that matched the `query`.
@@ -680,7 +695,7 @@ impl QueryFrom for CardId {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ComparisonKind {
     Contains,
     Equals,

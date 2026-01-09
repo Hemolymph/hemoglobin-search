@@ -35,7 +35,7 @@ enum TextComparable {
 /// Parses a query.
 /// # Errors
 /// If the parser fails.
-pub fn parse_query(string: &str) -> Result<Query, Vec<Rich<'_, char>>> {
+pub fn parse_query(string: &str) -> Result<Query, std::vec::Vec<chumsky::error::Rich<'_, char>>> {
     let parser = make_query_parser();
     parser.parse(string).into_result()
 }
@@ -367,7 +367,6 @@ pub fn make_query_parser<'a>() -> impl Parser<'a, &'a str, Query, extra::Err<Ric
         })
         .then_ignore(end())
 }
-
 #[derive(Clone)]
 enum NumberComparisonSymbol {
     GreaterThan,
