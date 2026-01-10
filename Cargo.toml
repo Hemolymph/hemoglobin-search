@@ -13,7 +13,8 @@ crate-type = ["cdylib", "rlib"]
 
 
 [dependencies]
-chumsky = "0.10.1"
+chumsky = "0.12.0"
+console_error_panic_hook = "0.1.7"
 hemoglobin = {path="../hemoglobin"}
 regex = "1.11.1"
 rust-fuzzy-search = "0.1.1"

@@ -232,11 +232,26 @@ pub enum QueryRestriction {
     Has(Array, TextComparison),
     KinComparison(KinComparison),
     HasKw(TextComparison),
-    Not(Query),
-    LenientNot(Query),
+    Not(Box<QueryRestriction>),
+    LenientNot(Box<QueryRestriction>),
     Group(Query),
-    Or(Query, Query),
-    Xor(Query, Query),
+    Or(Box<QueryRestriction>, Box<QueryRestriction>),
+    Xor(Box<QueryRestriction>, Box<QueryRestriction>),
+}
+
+impl QueryRestriction {
+    fn not(self) -> Self {
+        Self::Not(Box::new(self))
+    }
+    fn lnot(self) -> Self {
+        Self::LenientNot(Box::new(self))
+    }
+    fn or(self, b: Self) -> Self {
+        Self::Or(Box::new(self), Box::new(b))
+    }
+    fn xor(self, b: Self) -> Self {
+        Self::Xor(Box::new(self), Box::new(b))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +264,7 @@ enum Triviality {
 impl QueryRestriction {
     fn triviality(&self) -> Triviality {
         match self {
-            QueryRestriction::NumberComparison(Number::Cost, Comparison::LowerThan(0)) => {
+            QueryRestriction::NumberComparison(Number::Cost, Comparison::LessThan(0)) => {
                 Triviality::Contradiction
             }
             QueryRestriction::NumberComparison(Number::Cost, Comparison::GreaterThanOrEqual(0)) => {
@@ -308,13 +323,13 @@ impl QueryRestriction {
                     comparison.is_match(&property).into()
                 }),
             QueryRestriction::Xor(group1, group2) => {
-                let res1 = matches_query(card, group1, cards, cache);
-                let res2 = matches_query(card, group2, cards, cache);
+                let res1 = group1.is_match(card, query, cards, cache);
+                let res2 = group2.is_match(card, query, cards, cache);
                 res1.xor(res2)
             }
             QueryRestriction::Or(group1, group2) => {
-                let res1 = matches_query(card, group1, cards, cache);
-                let res2 = matches_query(card, group2, cards, cache);
+                let res1 = group1.is_match(card, query, cards, cache);
+                let res2 = group2.is_match(card, query, cards, cache);
                 res1.or(res2)
             }
             QueryRestriction::Group(group) => matches_query(card, group, cards, cache),
@@ -333,8 +348,8 @@ impl QueryRestriction {
                     keyword.iter().any(|x| comparison.is_match(&x.name)).into()
                 })
             }
-            QueryRestriction::Not(query) => !matches_query(card, query, cards, cache),
-            QueryRestriction::LenientNot(query) => match matches_query(card, query, cards, cache) {
+            QueryRestriction::Not(res) => !res.is_match(card, query, cards, cache),
+            QueryRestriction::LenientNot(res) => match res.is_match(card, query, cards, cache) {
                 Ternary::Void => Ternary::True,
                 Ternary::False => Ternary::True,
                 Ternary::True => Ternary::False,
@@ -382,7 +397,7 @@ where
             .filter(|card| matches_query(*card, devoured_by, cards, cache).is_true());
 
         let mut no_devourers = true;
-        let mut queries: Vec<Query> = vec![];
+        let mut queries = vec![];
 
         for devourer in devourers {
             if let Some(Keyword {
@@ -393,11 +408,11 @@ where
                 .and_then(|x| x.iter().find(|x| x.name == "devours"))
             {
                 no_devourers = false;
-                queries.push(Query {
+                queries.push(QueryRestriction::Group(Query {
                     name: String::new(),
                     restrictions: card_id.get_as_query(),
                     sort: Sort::None,
-                });
+                }));
             }
         }
 
@@ -405,22 +420,15 @@ where
             devoured_cards = vec![];
             cache.devouredby.insert(key, vec![]);
         } else {
-            let devourees_query = queries
+            let devourees_restriction = queries
                 .into_iter()
-                .reduce(|first, second| Query {
-                    name: String::new(),
-                    restrictions: vec![QueryRestriction::Or(first, second)],
-                    sort: Sort::None,
-                })
-                .unwrap_or(Query {
-                    name: String::new(),
-                    restrictions: vec![],
-                    sort: Sort::None,
-                });
+                .reduce(|first, second| first.or(second))
+                .map(|x| vec![x])
+                .unwrap_or_default();
 
             let devourees_query = Query {
                 name: query.name.clone(),
-                restrictions: devourees_query.restrictions,
+                restrictions: devourees_restriction,
                 sort: query.sort,
             };
 
@@ -529,6 +537,7 @@ struct Cache<T> {
 
 #[wasm_bindgen]
 pub fn search_wasm(query: &str, cards: JsValue) -> Vec<JsValue> {
+    console_error_panic_hook::set_once();
     let cards: Vec<Card> = serde_wasm_bindgen::from_value(cards).unwrap();
     let query: Query = parse_query(query).unwrap();
 
@@ -536,6 +545,12 @@ pub fn search_wasm(query: &str, cards: JsValue) -> Vec<JsValue> {
         .into_iter()
         .map(|x| serde_wasm_bindgen::to_value(x).unwrap())
         .collect()
+}
+
+#[wasm_bindgen]
+pub fn parse_wasm(query: &str) -> JsValue {
+    console_error_panic_hook::set_once();
+    return serde_wasm_bindgen::to_value(&parse_query(query).unwrap()).unwrap();
 }
 
 /// Function that takes `cards` and outputs a vector pointing to all the cards that matched the `query`.

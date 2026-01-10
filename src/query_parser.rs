@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+
 use crate::ComparisonKind;
 use chumsky::{
     IterParser, Parser,
@@ -36,7 +38,7 @@ enum TextComparable {
 /// # Errors
 /// If the parser fails.
 pub fn parse_query(string: &str) -> Result<Query, std::vec::Vec<chumsky::error::Rich<'_, char>>> {
-    let parser = make_query_parser();
+    let parser = LazyCell::new(make_query_parser);
     parser.parse(string).into_result()
 }
 
@@ -100,7 +102,7 @@ pub fn make_query_parser<'a>() -> impl Parser<'a, &'a str, Query, extra::Err<Ric
     .padded();
 
     let cost_property_name = choice((keyword("cost"), keyword("c"))).to(Number::Cost);
-    let flip_cost_property_name = choice((keyword("flip"), keyword("f"))).to(Number::FlipCost);
+    let flip_cost_property_name = choice((keyword("flip"), keyword("fc"))).to(Number::FlipCost);
     let power_property_name = choice((keyword("power"), keyword("p"))).to(Number::Power);
     let def_property_name =
         choice((keyword("defense"), keyword("def"), keyword("d"))).to(Number::Defense);
@@ -171,11 +173,11 @@ pub fn make_query_parser<'a>() -> impl Parser<'a, &'a str, Query, extra::Err<Ric
             .then(number.padded())
             .map(|(comparison, number)| match comparison {
                 NumberComparisonSymbol::GreaterThan => Comparison::GreaterThan(number),
-                NumberComparisonSymbol::LessThan => Comparison::LowerThan(number),
+                NumberComparisonSymbol::LessThan => Comparison::LessThan(number),
                 NumberComparisonSymbol::GreaterThanOrEqual => {
                     Comparison::GreaterThanOrEqual(number)
                 }
-                NumberComparisonSymbol::LessThanOrEqual => Comparison::LowerThanOrEqual(number),
+                NumberComparisonSymbol::LessThanOrEqual => Comparison::LessThanOrEqual(number),
                 NumberComparisonSymbol::Equal => Comparison::Equal(number),
                 NumberComparisonSymbol::NotEqual => Comparison::NotEqual(number),
             })
@@ -297,10 +299,8 @@ pub fn make_query_parser<'a>() -> impl Parser<'a, &'a str, Query, extra::Err<Ric
             .padded()
             .repeated()
             .foldr(atom, |op, atom| match op {
-                QueryOp::Not => QueryRestriction::Not(Query::from_restrictions(vec![atom])),
-                QueryOp::LenientNot => {
-                    QueryRestriction::LenientNot(Query::from_restrictions(vec![atom]))
-                }
+                QueryOp::Not => atom.not(),
+                QueryOp::LenientNot => atom.lnot(),
             })
             .labelled("search atom");
 
@@ -314,14 +314,8 @@ pub fn make_query_parser<'a>() -> impl Parser<'a, &'a str, Query, extra::Err<Ric
                 |(first, op): (QueryRestriction, Option<(QueryBinOp, QueryRestriction)>)| match op {
                     None => first,
                     Some((op, right)) => match op {
-                        QueryBinOp::Or => QueryRestriction::Or(
-                            Query::from_restrictions(vec![first]),
-                            Query::from_restrictions(vec![right]),
-                        ),
-                        QueryBinOp::Xor => QueryRestriction::Xor(
-                            Query::from_restrictions(vec![first]),
-                            Query::from_restrictions(vec![right]),
-                        ),
+                        QueryBinOp::Or => first.or(right),
+                        QueryBinOp::Xor => first.xor(right),
                     },
                 },
             )
